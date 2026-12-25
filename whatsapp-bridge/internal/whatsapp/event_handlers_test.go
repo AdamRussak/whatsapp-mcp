@@ -72,8 +72,15 @@ func TestHandleConnectionEvent_ClientOutdated_WithID(t *testing.T) {
 	if exitCode != 1 {
 		t.Errorf("Expected exitCode 1 on ClientOutdated, got %d", exitCode)
 	}
-	if deviceStore.ID != nil {
-		t.Errorf("Expected session to be deleted and deviceStore.ID to be nil, got: %v", deviceStore.ID)
+	if deviceStore.ID == nil || *deviceStore.ID != testJID {
+		t.Errorf("Expected session to be preserved with ID %v on ClientOutdated, got: %v", testJID, deviceStore.ID)
+	}
+	persisted, err := container.GetFirstDevice(context.Background())
+	if err != nil {
+		t.Fatalf("Failed to reload device from store: %v", err)
+	}
+	if persisted.ID == nil || *persisted.ID != testJID {
+		t.Errorf("Expected persisted device ID %v on ClientOutdated, got: %v", testJID, persisted.ID)
 	}
 }
 

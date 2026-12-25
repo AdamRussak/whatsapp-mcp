@@ -2,11 +2,13 @@ package whatsapp
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waAdv"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -85,5 +87,61 @@ func TestDeleteSessionIfExists_WithID(t *testing.T) {
 
 	if deviceStore.ID != nil {
 		t.Errorf("Expected deviceStore.ID to be nil after deletion, got: %v", deviceStore.ID)
+	}
+}
+
+func TestRefreshWAVersion_UpgradesWhenNewer(t *testing.T) {
+	orig := store.GetWAVersion()
+	t.Cleanup(func() { store.SetWAVersion(orig) })
+
+	store.SetWAVersion(store.WAVersionContainer{2, 3000, 100})
+	newer := store.WAVersionContainer{2, 3000, 200}
+
+	refreshWAVersion(context.Background(), waLog.Noop, func(ctx context.Context) (*store.WAVersionContainer, error) {
+		return &newer, nil
+	})
+
+	if got := store.GetWAVersion(); got != newer {
+		t.Errorf("Expected WAVersion to be updated to %s, got %s", newer.String(), got.String())
+	}
+}
+
+func TestRefreshWAVersion_DoesNotDowngradeOrZero(t *testing.T) {
+	orig := store.GetWAVersion()
+	t.Cleanup(func() { store.SetWAVersion(orig) })
+
+	current := store.WAVersionContainer{2, 3000, 200}
+	older := store.WAVersionContainer{2, 3000, 100}
+	zero := store.WAVersionContainer{0, 0, 0}
+
+	store.SetWAVersion(current)
+	refreshWAVersion(context.Background(), waLog.Noop, func(ctx context.Context) (*store.WAVersionContainer, error) {
+		return &older, nil
+	})
+	if got := store.GetWAVersion(); got != current {
+		t.Errorf("Expected WAVersion to remain %s on older response, got %s", current.String(), got.String())
+	}
+
+	refreshWAVersion(context.Background(), waLog.Noop, func(ctx context.Context) (*store.WAVersionContainer, error) {
+		return &zero, nil
+	})
+	if got := store.GetWAVersion(); got != current {
+		t.Errorf("Expected WAVersion to remain %s on zero response, got %s", current.String(), got.String())
+	}
+}
+
+func TestRefreshWAVersion_FallsBackOnError(t *testing.T) {
+	orig := store.GetWAVersion()
+	t.Cleanup(func() { store.SetWAVersion(orig) })
+
+	current := store.WAVersionContainer{2, 3000, 200}
+	store.SetWAVersion(current)
+
+	refreshWAVersion(context.Background(), waLog.Noop, func(ctx context.Context) (*store.WAVersionContainer, error) {
+		return nil, errors.New("network error")
+	})
+
+	if got := store.GetWAVersion(); got != current {
+		t.Errorf("Expected WAVersion to remain %s on fetch error, got %s", current.String(), got.String())
 	}
 }
